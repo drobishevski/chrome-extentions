@@ -1,0 +1,10 @@
+html.local-image-replacer-active,
+html.local-image-replacer-active * {
+  cursor: crosshair !important;
+}
+
+html.local-image-replacer-active img.local-image-replacer-target {
+  outline: 4px solid #2563eb !important;
+  outline-offset: 2px !important;
+  filter: brightness(1.06) !important;
+}

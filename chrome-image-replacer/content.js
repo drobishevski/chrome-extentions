@@ -6,28 +6,9 @@
 
   const ACTIVE_CLASS = "local-image-replacer-active";
   const TARGET_CLASS = "local-image-replacer-target";
-  const STYLE_ID = "local-image-replacer-style";
 
   let active = false;
   let hoveredImage = null;
-
-  function ensureStyles() {
-    if (document.getElementById(STYLE_ID)) return;
-
-    const style = document.createElement("style");
-    style.id = STYLE_ID;
-    style.textContent = `
-      html.${ACTIVE_CLASS}, html.${ACTIVE_CLASS} * {
-        cursor: crosshair !important;
-      }
-      html.${ACTIVE_CLASS} img.${TARGET_CLASS} {
-        outline: 4px solid #2563eb !important;
-        outline-offset: 2px !important;
-        filter: brightness(1.06) !important;
-      }
-    `;
-    (document.head || document.documentElement).appendChild(style);
-  }
 
   function notifyModeChanged() {
     chrome.runtime.sendMessage({
@@ -38,7 +19,6 @@
 
   function setActive(nextActive) {
     active = Boolean(nextActive);
-    ensureStyles();
     document.documentElement.classList.toggle(ACTIVE_CLASS, active);
 
     if (!active && hoveredImage) {
@@ -50,10 +30,33 @@
     return active;
   }
 
+  function isImageAtPoint(image, x, y) {
+    if (!image.isConnected) return false;
+
+    return Array.from(image.getClientRects()).some((rect) => (
+      x >= rect.left && x <= rect.right &&
+      y >= rect.top && y <= rect.bottom
+    ));
+  }
+
   function findImage(event) {
-    return event.composedPath().find(
+    const imageInEventPath = event.composedPath().find(
       (node) => node instanceof HTMLImageElement
-    ) || null;
+    );
+    if (imageInEventPath) return imageInEventPath;
+
+    // Some sites put a transparent element over an image or set
+    // `pointer-events: none` on the image itself. In both cases the <img> is
+    // absent from the event path, so fall back to its rendered bounds.
+    const { clientX, clientY } = event;
+    const images = Array.from(document.images);
+    for (let index = images.length - 1; index >= 0; index -= 1) {
+      if (isImageAtPoint(images[index], clientX, clientY)) {
+        return images[index];
+      }
+    }
+
+    return null;
   }
 
   function replaceImage(image, file) {
@@ -67,25 +70,25 @@
     reader.readAsDataURL(file);
   }
 
-  document.addEventListener("pointerover", (event) => {
+  window.addEventListener("pointermove", (event) => {
     if (!active) return;
     const image = findImage(event);
-    if (!image || image === hoveredImage) return;
+    if (image === hoveredImage) return;
 
     hoveredImage?.classList.remove(TARGET_CLASS);
     hoveredImage = image;
-    image.classList.add(TARGET_CLASS);
+    hoveredImage?.classList.add(TARGET_CLASS);
   }, true);
 
-  document.addEventListener("pointerout", (event) => {
+  window.addEventListener("pointerout", (event) => {
     if (!active || !hoveredImage) return;
-    if (event.relatedTarget && hoveredImage.contains(event.relatedTarget)) return;
+    if (event.relatedTarget) return;
 
     hoveredImage.classList.remove(TARGET_CLASS);
     hoveredImage = null;
   }, true);
 
-  document.addEventListener("click", (event) => {
+  window.addEventListener("click", (event) => {
     if (!active) return;
     const image = findImage(event);
     if (!image) return;
